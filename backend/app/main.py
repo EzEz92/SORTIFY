@@ -1,10 +1,12 @@
 import logging
 import asyncio
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Depends, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -281,8 +283,17 @@ async def generic_exception_handler(request: Request, exc: Exception):
 
 # --- End of Custom Exception Handlers ---
 
+# 安裝版：設定 FRONTEND_DIST 指向前端 build 目錄時，由後端直接提供前端頁面
+_frontend_dist_env = os.environ.get("FRONTEND_DIST", "").strip()
+FRONTEND_DIST = Path(_frontend_dist_env).resolve() if _frontend_dist_env else None
+if FRONTEND_DIST is not None and not (FRONTEND_DIST / "index.html").is_file():
+    std_logger.warning(f"FRONTEND_DIST 無效（找不到 index.html）: {FRONTEND_DIST}")
+    FRONTEND_DIST = None
+
 @app.get("/")
 async def read_root():
+    if FRONTEND_DIST is not None:
+        return FileResponse(FRONTEND_DIST / "index.html")
     return {"message": "歡迎使用 Sortify AI 助理後端服務"}
 
 # 專門用於測試 MongoDB 連接的端點
@@ -328,3 +339,15 @@ for config in ROUTERS_CONFIG:
 
 std_logger.info(f"已註冊 {len(ROUTERS_CONFIG)} 個路由模組") 
 
+# 前端 SPA 路由（必須在所有 API 路由之後註冊）
+if FRONTEND_DIST is not None:
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_frontend(full_path: str):
+        if full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        if candidate.is_file() and FRONTEND_DIST in candidate.parents:
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
+
+    std_logger.info(f"已啟用前端靜態頁面: {FRONTEND_DIST}")

@@ -48,3 +48,6 @@ LICENSE text
 Dockerfile text
 docker-compose.yml text
 .dockerignore text 
+# Windows installer scripts (PowerShell 5.1 / Inno Setup need CRLF + UTF-8 BOM)
+installer/**/*.ps1 text eol=crlf
+installer/*.iss text eol=crlf
